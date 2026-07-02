@@ -1,0 +1,41 @@
+# Render blueprint for the Fraction Labs HRM backend (FastAPI).
+# Deploy: Render → New → Blueprint → pick this repo. Fill the `sync: false`
+# values (secrets) in the Render dashboard when prompted.
+services:
+  - type: web
+    name: fraction-hrm-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    healthCheckPath: /health
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      # Pin a Python with prebuilt wheels for all deps (avoid 3.13 build issues).
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: APP_ENV
+        value: production
+      # JWT signing key — Render generates a strong random value.
+      - key: APP_SECRET_KEY
+        generateValue: true
+      # Supabase Postgres, e.g. postgresql+asyncpg://postgres:<pw>@<host>:5432/postgres
+      - key: DATABASE_URL
+        sync: false
+      # Your Vercel URL, e.g. https://your-app.vercel.app  (used for CORS)
+      - key: FRONTEND_URL
+        sync: false
+      # First admin, seeded only when the database has no users yet.
+      - key: INITIAL_ADMIN_NAME
+        value: HR Administrator
+      - key: INITIAL_ADMIN_EMAIL
+        sync: false
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false
+      # Supabase Storage for generated documents (Render's disk is ephemeral).
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: hrm-documents

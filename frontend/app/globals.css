@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 32% 98%;
+    --foreground: 220 32% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 32% 13%;
+    --primary: 220 83% 55%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 30% 94%;
+    --secondary-foreground: 220 25% 20%;
+    --muted: 210 28% 95%;
+    --muted-foreground: 217 13% 46%;
+    --accent: 173 65% 94%;
+    --accent-foreground: 174 70% 25%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 215 24% 89%;
+    --input: 215 24% 89%;
+    --ring: 220 83% 55%;
+    --radius: 0.85rem;
+  }
+
+  .dark {
+    --background: 222 34% 8%;
+    --foreground: 210 30% 96%;
+    --card: 222 30% 11%;
+    --card-foreground: 210 30% 96%;
+    --primary: 218 91% 64%;
+    --primary-foreground: 222 34% 8%;
+    --secondary: 220 24% 16%;
+    --secondary-foreground: 210 30% 96%;
+    --muted: 220 24% 16%;
+    --muted-foreground: 216 15% 66%;
+    --accent: 174 35% 17%;
+    --accent-foreground: 170 65% 72%;
+    --destructive: 0 63% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 22% 19%;
+    --input: 220 22% 19%;
+    --ring: 218 91% 64%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  ::selection {
+    background: hsl(var(--primary) / 0.18);
+  }
+}
+
+@layer components {
+  .dot-grid {
+    background-image: radial-gradient(
+      circle at 1px 1px,
+      hsl(var(--foreground) / 0.08) 1px,
+      transparent 0
+    );
+    background-size: 24px 24px;
+  }
+
+  .subtle-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .subtle-scrollbar::-webkit-scrollbar-thumb {
+    border-radius: 99px;
+    background: hsl(var(--foreground) / 0.14);
+  }
+}
+
