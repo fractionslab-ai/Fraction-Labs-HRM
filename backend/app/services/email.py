@@ -62,11 +62,11 @@ def _send_via_smtp_sync(
 
     if config.use_tls and config.port == 465:
         context = ssl.create_default_context()
-        with smtplib.SMTP_SSL(config.host, config.port, timeout=30, context=context) as server:
+        with smtplib.SMTP_SSL(config.host, config.port, timeout=15, context=context) as server:
             server.login(username, password)
             server.send_message(message)
     else:
-        with smtplib.SMTP(config.host, config.port, timeout=30) as server:
+        with smtplib.SMTP(config.host, config.port, timeout=15) as server:
             server.ehlo()
             if config.use_tls:
                 server.starttls(context=ssl.create_default_context())
@@ -145,7 +145,13 @@ class EmailService:
         smtp: SmtpSettings | None = None,
         attachments: list[Attachment] | None = None,
     ) -> EmailResult:
-        # 1) Try self-hosted SMTP (Gmail/Outlook/Zoho) when configured.
+        # Try every configured provider in order and return on the first
+        # success. Only raise if *all* of them fail — so a single blocked or
+        # misconfigured provider can never break email on its own.
+        errors: list[str] = []
+
+        # 1) Self-hosted SMTP (Gmail/Outlook/Zoho) when the admin configured it.
+        #    Works off-Render; on Render the ports are blocked so this falls through.
         if smtp is not None:
             try:
                 provider_id = await asyncio.to_thread(
@@ -153,25 +159,32 @@ class EmailService:
                     attachments=attachments,
                 )
                 return EmailResult(provider_id=provider_id, simulated=False)
-            except Exception:
-                # SMTP blocked (e.g. Render blocks outbound SMTP) — fall back to
-                # an HTTPS provider if configured; otherwise surface the error.
-                if not (settings.brevo_api_key or settings.resend_api_key):
-                    raise
+            except Exception as exc:  # noqa: BLE001 — record and try the next provider
+                errors.append(f"SMTP: {exc}")
 
         # 2) Brevo (HTTPS API — reaches any recipient with just a verified sender).
         if settings.brevo_api_key:
-            return await _send_via_brevo(
-                to=to, subject=subject, html=html, attachments=attachments
-            )
+            try:
+                return await _send_via_brevo(
+                    to=to, subject=subject, html=html, attachments=attachments
+                )
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc))
 
-        # 3) Resend (HTTPS API — needs a verified domain to reach arbitrary recipients).
+        # 3) Resend (HTTPS API — needs a verified domain for arbitrary recipients).
         if settings.resend_api_key:
-            return await _send_via_resend(
-                to=to, subject=subject, html=html, attachments=attachments
-            )
+            try:
+                return await _send_via_resend(
+                    to=to, subject=subject, html=html, attachments=attachments
+                )
+            except Exception as exc:  # noqa: BLE001
+                errors.append(str(exc))
 
-        # 4) Nothing configured — simulate so the rest of the workflow still works.
+        # 4) A provider was configured but every one failed — surface all reasons.
+        if errors:
+            raise RuntimeError(" | ".join(errors))
+
+        # 5) Nothing configured at all — simulate so the workflow still works.
         return EmailResult(provider_id=f"simulated:{to}", simulated=True)
 
 
