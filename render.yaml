@@ -19,7 +19,8 @@ services:
       # JWT signing key — Render generates a strong random value.
       - key: APP_SECRET_KEY
         generateValue: true
-      # Supabase Postgres, e.g. postgresql+asyncpg://postgres:<pw>@<host>:5432/postgres
+      # Aiven Postgres (or any managed PG). Format (TLS is added by the app):
+      # postgresql+asyncpg://avnadmin:<pw>@<host>:<port>/defaultdb
       - key: DATABASE_URL
         sync: false
       # Your Vercel URL, e.g. https://your-app.vercel.app  (used for CORS)

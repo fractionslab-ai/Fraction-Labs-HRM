@@ -76,6 +76,35 @@ def _send_via_smtp_sync(
     return f"smtp:{config.host}"
 
 
+async def _send_via_resend(
+    *, to: str, subject: str, html: str, attachments: list[Attachment] | None = None
+) -> EmailResult:
+    payload: dict = {
+        "from": settings.resend_from_email,
+        "to": [to],
+        "subject": subject,
+        "html": html,
+    }
+    if attachments:
+        payload["attachments"] = [
+            {"filename": name, "content": base64.b64encode(data).decode()}
+            for name, data, _ in attachments
+        ]
+    headers = {
+        "Authorization": f"Bearer {settings.resend_api_key}",
+        "Content-Type": "application/json",
+    }
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.post(
+            "https://api.resend.com/emails", headers=headers, json=payload
+        )
+        # Surface Resend's actual reason (e.g. "domain not verified") on error.
+        if response.status_code >= 400:
+            raise RuntimeError(f"Resend {response.status_code}: {response.text[:300]}")
+        data = response.json()
+    return EmailResult(provider_id=data.get("id"), simulated=False)
+
+
 class EmailService:
     async def send(
         self,
@@ -86,38 +115,25 @@ class EmailService:
         smtp: SmtpSettings | None = None,
         attachments: list[Attachment] | None = None,
     ) -> EmailResult:
-        # 1) Self-hosted SMTP (free: Gmail/Outlook/Zoho) takes priority when configured.
+        # 1) Try self-hosted SMTP (Gmail/Outlook/Zoho) when configured.
         if smtp is not None:
-            provider_id = await asyncio.to_thread(
-                _send_via_smtp_sync, smtp, to=to, subject=subject, html=html,
-                attachments=attachments,
-            )
-            return EmailResult(provider_id=provider_id, simulated=False)
-
-        # 2) Optional Resend fallback if an API key is present.
-        if settings.resend_api_key:
-            payload: dict = {
-                "from": settings.resend_from_email,
-                "to": [to],
-                "subject": subject,
-                "html": html,
-            }
-            if attachments:
-                payload["attachments"] = [
-                    {"filename": name, "content": base64.b64encode(data).decode()}
-                    for name, data, _ in attachments
-                ]
-            headers = {
-                "Authorization": f"Bearer {settings.resend_api_key}",
-                "Content-Type": "application/json",
-            }
-            async with httpx.AsyncClient(timeout=30) as client:
-                response = await client.post(
-                    "https://api.resend.com/emails", headers=headers, json=payload
+            try:
+                provider_id = await asyncio.to_thread(
+                    _send_via_smtp_sync, smtp, to=to, subject=subject, html=html,
+                    attachments=attachments,
                 )
-                response.raise_for_status()
-                data = response.json()
-            return EmailResult(provider_id=data.get("id"), simulated=False)
+                return EmailResult(provider_id=provider_id, simulated=False)
+            except Exception:
+                # SMTP blocked (e.g. Render blocks outbound SMTP) — fall back to
+                # Resend if configured; otherwise surface the SMTP error.
+                if not settings.resend_api_key:
+                    raise
+
+        # 2) Resend (HTTPS API — works where SMTP ports are blocked).
+        if settings.resend_api_key:
+            return await _send_via_resend(
+                to=to, subject=subject, html=html, attachments=attachments
+            )
 
         # 3) Nothing configured — simulate so the rest of the workflow still works.
         return EmailResult(provider_id=f"simulated:{to}", simulated=True)

@@ -1,68 +1,137 @@
-# Deployment
+# Fraction Labs HRM — Deployment Guide
 
-The app has three parts. Vercel hosts the frontend; the backend needs a
-persistent Python host (Render), and the database/storage use Supabase.
+The app deploys in four pieces (all free tiers). Secrets shown here are
+**placeholders** — the real values live in your local `.env` (git‑ignored) and in
+each platform's dashboard.
 
-| Part | Host | Notes |
-|------|------|-------|
-| Frontend (`frontend/`) | **Vercel** | Next.js 15 |
-| Backend (`backend/`) | **Render** (free) | FastAPI; blueprint in `render.yaml` |
-| Database | **Supabase Postgres** (free) | SQLite is dev-only |
-| Document storage | **Supabase Storage** (free) | Render disk is ephemeral |
+| Part | Host | Status |
+|------|------|--------|
+| Database | **Aiven for PostgreSQL** (~5 GB free) | ✅ configured |
+| Document storage | **Supabase Storage** (1 GB free) | ✅ configured |
+| Backend (`backend/`) | **Render** (free) — blueprint `render.yaml` | Step 3 |
+| Frontend (`frontend/`) | **Vercel** (free) | Step 4 |
 
----
+Your concrete (non‑secret) endpoints:
+- **Aiven host:** `pg-3580fa57-fractionlabs-hrm.j.aivencloud.com:15981`, user `avnadmin`, db `defaultdb`
+- **Supabase project:** `https://cumfssjlxvuefytbnajt.supabase.co`, bucket `hrm-documents`
+- **Admin login:** `fractionslab@gmail.com` / *(your chosen password)*
 
-## 1. Supabase (database + storage)
-
-1. Create a project at https://supabase.com.
-2. **Settings → Database → Connection string (URI)**. Build the app URL:
-   `postgresql+asyncpg://postgres:<password>@<host>:5432/postgres`
-3. **Settings → API**: copy the **Project URL** and the **service_role** key.
-4. **Storage → New bucket** named `hrm-documents` (public).
-
-## 2. Backend on Render (uses `render.yaml`)
-
-1. Push this repo to GitHub.
-2. Render → **New → Blueprint** → select the repo. It reads `render.yaml`.
-3. Provide the secret env values when prompted:
-   - `DATABASE_URL` = the `postgresql+asyncpg://…` string from step 1.2
-   - `FRONTEND_URL` = your Vercel URL (set after step 3; you can update later)
-   - `INITIAL_ADMIN_EMAIL` / `INITIAL_ADMIN_PASSWORD` = your first admin login
-   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (bucket defaults to `hrm-documents`)
-4. Deploy. Confirm `https://<service>.onrender.com/health` returns `healthy`.
-
-> Manual alternative (no blueprint): New → Web Service, Root Directory `backend`,
-> Build `pip install -r requirements.txt`,
-> Start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, then add the env vars.
-
-## 3. Frontend on Vercel
-
-1. Vercel → **Add New → Project** → import the repo.
-2. **Root Directory: `frontend`** (the app lives in a subfolder — this is required).
-3. Framework auto-detects as Next.js; `frontend/vercel.json` confirms the settings.
-4. Add env var:
-   - `NEXT_PUBLIC_API_URL = https://<service>.onrender.com/api/v1`
-5. Deploy → note the URL, e.g. `https://your-app.vercel.app`.
-
-## 4. Connect them
-
-1. In Render, set `FRONTEND_URL` to the exact Vercel URL and **redeploy** the
-   backend (the API only allows that origin — this is CORS).
-2. Open the Vercel site, sign in with the admin credentials, and configure SMTP
-   under **Templates → Letterhead** (or Settings) to send real email.
+> The app auto‑enables TLS for remote Postgres, so a plain
+> `postgresql+asyncpg://…` URL works — no CA files needed.
 
 ---
 
-## Notes
+## Prerequisite — push code to GitHub
 
-- **Render free tier sleeps** after ~15 min idle; the first request wakes it in
-  ~30–50s. The UI shows a "Reconnecting…" banner and recovers automatically.
-- **Generate a fresh `APP_SECRET_KEY`** in production (the blueprint does this
-  automatically). Changing it invalidates existing login sessions.
-- **Storage:** without `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`, generated
-  documents write to Render's temporary disk and are lost on redeploy.
-- **Local dev** still works with zero config (SQLite + local storage) — these
-  hosts/env vars only apply to production.
-- "Everything on Vercel" isn't possible for this stack (serverless can't run the
-  FastAPI server or keep SQLite). Railway or Render can host both parts together
-  if you prefer a single platform.
+```bash
+cd "C:\Users\Prasad\OneDrive\文档\HRM"
+git add .
+git commit -m "Fraction Labs HRM"
+git branch -M main
+git remote add origin https://github.com/<you>/<repo>.git
+git push -u origin main
+```
+`.gitignore` already excludes `.env`, `node_modules/`, `.venv/`, `.next/`,
+`*.db`, and `storage/`, so no secrets or heavy folders get committed.
+
+---
+
+## Step 1 — Database (Aiven)  ✅ done
+
+1. https://aiven.io → **Create service → PostgreSQL → Free plan**.
+2. **Overview → Connection information** → copy the **Service URI**.
+3. App format (scheme `postgresql+asyncpg`, drop `?sslmode=require`):
+   ```
+   postgresql+asyncpg://avnadmin:<AIVEN_PASSWORD>@pg-3580fa57-fractionlabs-hrm.j.aivencloud.com:15981/defaultdb
+   ```
+   → this is `DATABASE_URL`.
+
+## Step 2 — Storage (Supabase)  ✅ done
+
+1. https://supabase.com → **New project**.
+2. **Storage → New bucket** → name `hrm-documents` → **Public** ON.
+3. **Project Settings → API** → copy **Project URL** and the **service_role** key.
+   - `SUPABASE_URL` must be the **base** URL (`https://…supabase.co`) — no `/rest/v1/`.
+
+---
+
+## Step 3 — Backend on Render
+
+1. https://render.com → sign in with GitHub → **New + → Blueprint** → select the repo
+   (it reads `render.yaml` → service `fraction-hrm-api`) → **Apply**.
+2. Enter the environment variables:
+
+   | Key | Value |
+   |-----|-------|
+   | `DATABASE_URL` | `postgresql+asyncpg://avnadmin:<AIVEN_PASSWORD>@pg-3580fa57-fractionlabs-hrm.j.aivencloud.com:15981/defaultdb` |
+   | `FRONTEND_URL` | `https://placeholder.vercel.app` *(temporary — fixed in Step 5)* |
+   | `INITIAL_ADMIN_EMAIL` | `fractionslab@gmail.com` |
+   | `INITIAL_ADMIN_PASSWORD` | *(your admin password)* |
+   | `SUPABASE_URL` | `https://cumfssjlxvuefytbnajt.supabase.co` |
+   | `SUPABASE_SERVICE_ROLE_KEY` | *(your service_role / sb_secret key)* |
+   | `SUPABASE_STORAGE_BUCKET` | `hrm-documents` |
+
+   (`APP_SECRET_KEY` is auto‑generated by the blueprint.)
+3. Deploy (~3–5 min). Open `https://<service>.onrender.com/health` → should be `healthy`.
+4. Copy the Render URL for Step 4.
+
+## Step 4 — Frontend on Vercel
+
+1. https://vercel.com → sign in with GitHub → **Add New → Project** → import the repo.
+2. **Root Directory: `frontend`**  ← required (app is in a subfolder).
+3. Framework auto‑detects **Next.js**.
+4. **Environment Variables** → add one:
+
+   | Key | Value |
+   |-----|-------|
+   | `NEXT_PUBLIC_API_URL` | `https://<your-render-service>.onrender.com/api/v1` |
+
+   Keep the `/api/v1` suffix; no trailing slash.
+5. **Deploy** → copy your site URL, e.g. `https://<name>.vercel.app`.
+
+## Step 5 — Connect (fixes CORS)
+
+1. **Render → service → Environment** → set `FRONTEND_URL` to your **exact** Vercel URL
+   (`https://<name>.vercel.app`, no trailing slash) → **Save** (redeploys ~1 min).
+2. Reload the Vercel site → log in with the admin credentials.
+3. **Templates → Letterhead** (or Settings) → configure SMTP for live email.
+
+---
+
+## Environment variables reference
+
+**Backend (Render):**
+| Key | Notes |
+|-----|-------|
+| `APP_ENV` | `production` |
+| `APP_SECRET_KEY` | long random (auto by blueprint); signs login JWTs |
+| `DATABASE_URL` | Aiven `postgresql+asyncpg://…` |
+| `FRONTEND_URL` | exact Vercel URL (CORS allow‑list) |
+| `INITIAL_ADMIN_EMAIL` / `INITIAL_ADMIN_PASSWORD` | seeded on first boot (empty DB only) |
+| `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_STORAGE_BUCKET` | document storage |
+
+**Frontend (Vercel):**
+| Key | Notes |
+|-----|-------|
+| `NEXT_PUBLIC_API_URL` | `https://<render>.onrender.com/api/v1` — baked at build time |
+
+---
+
+## Troubleshooting
+
+- **Site loads but every action = "failed to fetch":** `FRONTEND_URL` on Render
+  doesn't exactly match the Vercel URL (CORS). Fix it and redeploy the backend.
+- **`535 BadCredentials` on SMTP test:** Gmail needs an **App Password** (2‑Step
+  Verification on), and Username = the Gmail account. Spaces in the app password
+  are stripped automatically.
+- **First request slow (~30–50s):** Render free tier sleeps when idle; the UI
+  shows a "Reconnecting…" banner and recovers automatically.
+- **Changed `NEXT_PUBLIC_API_URL`:** click **Redeploy** in Vercel (it's baked at build).
+- **Documents disappear after redeploy:** the `SUPABASE_*` vars aren't set on Render.
+- **Redeploys:** every `git push` to `main` auto‑deploys both Render and Vercel.
+
+## Local development
+
+Zero cloud needed: with no `.env`, the app uses SQLite + local storage. Current
+`.env` points local dev at Aiven + Supabase; to go back to SQLite, uncomment the
+`DATABASE_URL=sqlite+aiosqlite:///./hrm.db` line and remove the Supabase vars.
