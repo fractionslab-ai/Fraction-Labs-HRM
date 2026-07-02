@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     resend_from_email: str = "Fraction Labs HR <hr@example.com>"
     resend_webhook_secret: str | None = None
 
+    # Brevo (HTTPS API, works where SMTP is blocked; free tier needs only a
+    # single *verified sender* email — no domain required).
+    brevo_api_key: str | None = None
+    brevo_from_email: str = "fractionslab@gmail.com"
+    brevo_from_name: str = "Fraction Labs HR"
+
     local_storage_path: Path = Field(default=Path("storage"))
     max_upload_size_mb: int = 20
 

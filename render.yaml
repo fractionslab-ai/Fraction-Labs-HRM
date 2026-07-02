@@ -33,6 +33,14 @@ services:
         sync: false
       - key: INITIAL_ADMIN_PASSWORD
         sync: false
+      # Email via Brevo (HTTPS API — Render blocks outbound SMTP). Free tier
+      # only needs a single *verified sender* email; no domain required.
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_FROM_EMAIL
+        sync: false
+      - key: BREVO_FROM_NAME
+        value: Fraction Labs HR
       # Supabase Storage for generated documents (Render's disk is ephemeral).
       - key: SUPABASE_URL
         sync: false

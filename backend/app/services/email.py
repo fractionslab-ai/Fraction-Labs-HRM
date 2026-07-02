@@ -105,6 +105,36 @@ async def _send_via_resend(
     return EmailResult(provider_id=data.get("id"), simulated=False)
 
 
+async def _send_via_brevo(
+    *, to: str, subject: str, html: str, attachments: list[Attachment] | None = None
+) -> EmailResult:
+    payload: dict = {
+        "sender": {"name": settings.brevo_from_name, "email": settings.brevo_from_email},
+        "to": [{"email": to}],
+        "subject": subject,
+        "htmlContent": html,
+    }
+    if attachments:
+        payload["attachment"] = [
+            {"name": name, "content": base64.b64encode(data).decode()}
+            for name, data, _ in attachments
+        ]
+    headers = {
+        "api-key": settings.brevo_api_key or "",
+        "Content-Type": "application/json",
+        "accept": "application/json",
+    }
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.post(
+            "https://api.brevo.com/v3/smtp/email", headers=headers, json=payload
+        )
+        # Surface Brevo's actual reason (e.g. "sender not verified") on error.
+        if response.status_code >= 400:
+            raise RuntimeError(f"Brevo {response.status_code}: {response.text[:300]}")
+        data = response.json()
+    return EmailResult(provider_id=data.get("messageId"), simulated=False)
+
+
 class EmailService:
     async def send(
         self,
@@ -125,17 +155,23 @@ class EmailService:
                 return EmailResult(provider_id=provider_id, simulated=False)
             except Exception:
                 # SMTP blocked (e.g. Render blocks outbound SMTP) — fall back to
-                # Resend if configured; otherwise surface the SMTP error.
-                if not settings.resend_api_key:
+                # an HTTPS provider if configured; otherwise surface the error.
+                if not (settings.brevo_api_key or settings.resend_api_key):
                     raise
 
-        # 2) Resend (HTTPS API — works where SMTP ports are blocked).
+        # 2) Brevo (HTTPS API — reaches any recipient with just a verified sender).
+        if settings.brevo_api_key:
+            return await _send_via_brevo(
+                to=to, subject=subject, html=html, attachments=attachments
+            )
+
+        # 3) Resend (HTTPS API — needs a verified domain to reach arbitrary recipients).
         if settings.resend_api_key:
             return await _send_via_resend(
                 to=to, subject=subject, html=html, attachments=attachments
             )
 
-        # 3) Nothing configured — simulate so the rest of the workflow still works.
+        # 4) Nothing configured — simulate so the rest of the workflow still works.
         return EmailResult(provider_id=f"simulated:{to}", simulated=True)
 
 
